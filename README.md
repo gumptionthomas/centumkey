@@ -29,12 +29,82 @@ without flashing custom firmware:
 
 ## Install
 
+Linux, Python 3.11+, and a Keychron C100 8K. Every identifier below is that
+pad's (`3434:042c`); another keyboard will not match.
+
+**1. Install the program.**
+
 ```bash
-uv tool install ~/Development/centumkey
+uv tool install git+https://github.com/gumptionthomas/centumkey
 ```
 
-Needs a udev rule granting access to the pad's vendor HID interface. On this
-machine that lives in `~/dotfiles/install/etc/udev/rules.d/`.
+Or clone it and `uv tool install .` from the checkout. `pipx install .` works
+the same way. There are no dependencies.
+
+**2. Grant access to the pad's vendor interface.**
+
+The pad exposes three HID interfaces: `00` is the keyboard, `01` is the QMK/VIA
+vendor interface, `02` is the mouse. Only `01` carries lighting commands, and it
+comes up `root:root` `0600`, so nothing works until a udev rule opens it.
+
+```bash
+sudo tee /etc/udev/rules.d/99-keychron-hidraw.rules > /dev/null <<'EOF'
+# Keychron C100 8K -- grant plugdev the VENDOR HID interface (01) only.
+SUBSYSTEM=="hidraw", ATTRS{modalias}=="usb:v3434p042C*in01", MODE="0660", GROUP="plugdev"
+EOF
+```
+
+**Do not use the broad rule QMK's documentation suggests.** That form —
+`KERNEL=="hidraw*", ATTRS{idVendor}=="3434"` — also hands over interface `00`,
+*the keystroke stream*, to every process running as plugdev. It is a keylogging
+surface granted for no benefit. Only interface `01`'s modalias ends `in01`, so
+the match above is exactly as narrow as it should be.
+
+The obvious way to write that narrowing — `KERNELS=="*:1.1"` together with
+`ATTRS{idVendor}` — matches nothing at all, silently. `man 7 udev` requires
+every parent-matching key in one rule to match *the same* parent, and those two
+match different ones: the USB interface, and the USB device above it. The
+interface's `modalias` carries vendor, product and interface number together, on
+one device, which is why it works where the pair does not.
+
+**3. Join the group, reload, replug.**
+
+```bash
+sudo groupadd -f plugdev          # some distributions do not ship it
+sudo usermod -aG plugdev "$USER"
+sudo udevadm control --reload-rules
+```
+
+Then **log out and back in**, so your session picks up the new group, and
+**unplug and replug the pad**. udev applies rules when a device appears; it does
+not revisit one already connected. Skipping either step is the usual reason a
+correct rule appears to do nothing.
+
+**4. Check it.**
+
+```
+$ centumkey count
+raw reply: a805006400000000000000000000000000000000000000000000000000000000
+LED count: 100
+```
+
+`no 0xFF60 vendor interface found` means the pad is not connected. `permission
+denied on /dev/hidrawN` means step 3 is incomplete — `ls -l /dev/hidrawN` should
+show `crw-rw---- root plugdev`, and `id` should list you in plugdev.
+
+**5. Free the corners.**
+
+The four corner keys ship as RGB controls and change the lighting in firmware
+when pressed, out from under whatever the host is drawing. Remap them to `KC_1`
+in [Keychron Launcher](https://launcher.keychron.com) to get the whole 10×10
+grid; firmware v1.0.1 added support for exactly that. The games print a warning
+at startup naming any corner that still carries one.
+
+centumkey never flashes firmware. If you update it through Launcher anyway, note
+that the pad enumerates in bootloader mode as a completely different device —
+`2e3c:df11`, Artery, not the `0483` STMicro id Keychron's own dialog names — so
+this rule will not match it and the flash will appear to hang forever. That
+needs its own rule on `SUBSYSTEM=="usb", ATTR{idVendor}=="2e3c"`.
 
 ## The one rule
 
