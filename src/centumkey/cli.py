@@ -8,6 +8,9 @@ import os
 import sys
 
 from .hid import open_pad, rgb, transact, via_get_effect, via_set_effect
+# the games themselves are imported lazily, in the verbs that hand them the
+# pad -- but `life`'s defaults have to be on the parser before that happens
+from .games.life import DENSITY, GENERATION_S
 from .protocol import (
     BEYOND_MATRIX,
     CMD_GET_SUPPORT_FEATURE,
@@ -233,6 +236,19 @@ def build_parser():
         help="play Lights Out on the pad's 10x10 grid; RAM only, restores on exit",
     )
 
+    life = sub.add_parser(
+        "life",
+        help="Conway's Game of Life on the pad's 10x10 torus; RAM only, restores on exit",
+    )
+    life.add_argument(
+        "--interval", type=float, default=GENERATION_S, metavar="SECONDS",
+        help=f"seconds per generation while running (default {GENERATION_S})",
+    )
+    life.add_argument(
+        "--density", type=float, default=DENSITY, metavar="FRACTION",
+        help=f"live fraction of the `r` random fill, 0-1 (default {DENSITY})",
+    )
+
     return p
 
 
@@ -243,6 +259,13 @@ def cmd_lights_out(fd, args):
     return play(fd)
 
 
+def cmd_life(fd, args):
+    """Hand the open pad to the game. main() still owns and closes the handle."""
+    from .games.life import play
+
+    return play(fd, interval=args.interval, density=args.density)
+
+
 VERBS = {
     "features": cmd_features,
     "count": cmd_count,
@@ -251,6 +274,7 @@ VERBS = {
     "set": cmd_set,
     "effect": cmd_effect,
     "lights-out": cmd_lights_out,
+    "life": cmd_life,
 }
 
 
