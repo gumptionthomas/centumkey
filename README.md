@@ -32,7 +32,59 @@ without flashing custom firmware:
 Linux, Python 3.11+, and a Keychron C100 8K. Every identifier below is that
 pad's (`3434:042c`); another keyboard will not match.
 
-**1. Install the program.**
+### First, prepare the pad
+
+Both of these happen in [Keychron Launcher](https://launcher.keychron.com), in a
+Chromium-based browser — it uses WebHID, which Firefox and Safari do not
+implement. Neither involves this program, and both come first for a reason: on
+older firmware the second is impossible, and until it is done four of the
+hundred keys fight whatever the host draws.
+
+**1. Update the firmware, if it is older than v1.0.1.**
+
+Connect the pad in Launcher; it shows the installed version and offers the
+update. There is no way to check from the host — the pad answers VIA's
+firmware-version query with zeros — so Launcher is the only place the version is
+visible. v1.0.1 is the release that made the four corner keys remappable.
+
+**On Linux, flashing needs a udev rule**, because in bootloader mode the pad is
+not the same USB device:
+
+```bash
+sudo tee /etc/udev/rules.d/99-keychron-dfu.rules > /dev/null <<'EOF'
+# Keychron C100 8K in BOOTLOADER mode -- a different device entirely.
+SUBSYSTEM=="usb", ATTR{idVendor}=="2e3c", ATTR{idProduct}=="df11", MODE="0660", GROUP="plugdev"
+EOF
+sudo udevadm control --reload-rules
+```
+
+That rule grants the `plugdev` group, so if you are not in it yet, run the
+`groupadd` and `usermod` from step 5 and log back in before flashing.
+
+The pad enumerates as `2e3c:df11` — Artery, *not* the `0483` STMicro id
+Keychron's own dialog tells you to look for — so nothing that matches the normal
+`3434:042c` identity applies, and the node comes up `root:root`. Chrome can then
+list the device but not claim it, and Launcher sits on a progress bar with no
+write ever having started. That is indistinguishable from a bricked board; the
+only thing that separates them is `ls -l` on the device node. The chip keeps its
+bootloader in protected ROM, so an interrupted flash here is recoverable rather
+than fatal.
+
+**2. Remap the four corner keys to `1` on layer 0.**
+
+The corners ship as RGB controls — `0x7822` on the top two, `0x7821` on the
+bottom two — and change the lighting *in firmware* when pressed, out from under
+whatever the host is drawing. No host-side code can prevent it, which is why
+this is a setup step rather than something centumkey works around.
+
+In Launcher, with **layer 0** selected, click each of the four corners and
+assign `1`. All 100 keys then send the same keycode, which is exactly what this
+program expects: it tells keys apart by reading their position from the switch
+matrix, never by the character they send. Step 6 confirms it took.
+
+### Then set up the host
+
+**3. Install the program.**
 
 ```bash
 uv tool install git+https://github.com/gumptionthomas/centumkey
@@ -41,7 +93,7 @@ uv tool install git+https://github.com/gumptionthomas/centumkey
 Or clone it and `uv tool install .` from the checkout. `pipx install .` works
 the same way. There are no dependencies.
 
-**2. Grant access to the pad's vendor interface.**
+**4. Grant access to the pad's vendor interface.**
 
 The pad exposes three HID interfaces: `00` is the keyboard, `01` is the QMK/VIA
 vendor interface, `02` is the mouse. Only `01` carries lighting commands, and it
@@ -67,7 +119,7 @@ match different ones: the USB interface, and the USB device above it. The
 interface's `modalias` carries vendor, product and interface number together, on
 one device, which is why it works where the pair does not.
 
-**3. Join the group, reload, replug.**
+**5. Join the group, reload, replug.**
 
 ```bash
 sudo groupadd -f plugdev          # some distributions do not ship it
@@ -80,7 +132,7 @@ Then **log out and back in**, so your session picks up the new group, and
 not revisit one already connected. Skipping either step is the usual reason a
 correct rule appears to do nothing.
 
-**4. Check it.**
+**6. Check it.**
 
 ```
 $ centumkey count
@@ -89,53 +141,12 @@ LED count: 100
 ```
 
 `no 0xFF60 vendor interface found` means the pad is not connected. `permission
-denied on /dev/hidrawN` means step 3 is incomplete — `ls -l /dev/hidrawN` should
+denied on /dev/hidrawN` means step 5 is incomplete — `ls -l /dev/hidrawN` should
 show `crw-rw---- root plugdev`, and `id` should list you in plugdev.
 
-**5. Update the firmware, if it is older than v1.0.1.**
-
-Open [Keychron Launcher](https://launcher.keychron.com) in a Chromium-based
-browser — it uses WebHID, which Firefox and Safari do not implement — and
-connect the pad. Launcher shows the installed version and offers the update.
-
-There is no way to check first from the host: the pad answers VIA's
-firmware-version query with zeros, so Launcher is the only place the version is
-visible. v1.0.1 is the release that made the four corner keys remappable, and on
-anything older step 6 is impossible.
-
-**On Linux, flashing needs a second udev rule**, because in bootloader mode the
-pad is not the same USB device:
-
-```bash
-sudo tee /etc/udev/rules.d/99-keychron-dfu.rules > /dev/null <<'EOF'
-# Keychron C100 8K in BOOTLOADER mode -- a different device entirely.
-SUBSYSTEM=="usb", ATTR{idVendor}=="2e3c", ATTR{idProduct}=="df11", MODE="0660", GROUP="plugdev"
-EOF
-sudo udevadm control --reload-rules
-```
-
-It enumerates as `2e3c:df11` — Artery, *not* the `0483` STMicro id Keychron's own
-dialog tells you to look for — so the rule from step 2 does not match it and the
-node comes up `root:root`. Chrome can then list the device but not claim it, and
-Launcher sits on a progress bar with no write ever having started. That is
-indistinguishable from a bricked board; the only thing that separates them is
-`ls -l` on the device node. The chip keeps its bootloader in protected ROM, so
-an interrupted flash here is recoverable rather than fatal.
-
-**6. Remap the four corner keys to `1` on layer 0.**
-
-The corners ship as RGB controls — `0x7822` on the top two, `0x7821` on the
-bottom two — and change the lighting *in firmware* when pressed, out from under
-whatever the host is drawing. No host-side code can prevent it, which is why
-this is a setup step rather than something centumkey works around.
-
-In Launcher, with **layer 0** selected, click each of the four corners and
-assign `1`. All 100 keys then send the same keycode, which is exactly what this
-program expects: it tells keys apart by reading their position from the switch
-matrix, never by the character they send.
-
-To check, start a game and quit straight out of it. It names any corner that
-still carries an RGB control, and says nothing when all four are free:
+Starting a game and quitting straight out of it confirms step 2. It names any
+corner that still carries an RGB control, and says nothing when all four are
+free:
 
 ```
 $ centumkey life          # press q to quit
