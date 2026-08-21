@@ -10,8 +10,12 @@ WHAT IT NEVER DOES. It writes no EEPROM and does not touch the keymap. Key
 positions are READ from the switch matrix, so it does not matter that every key
 ships sending KC_1. The forbidden commands are stated once, in protocol.py.
 """
+import contextlib
 import random
+import sys
+import termios
 import time
+import tty
 
 from ..hid import rgb, via, via_get_effect, via_set_effect
 from ..protocol import (
@@ -33,12 +37,54 @@ CELLS = SIDE * SIDE
 KC_1 = 0x001E                # what every key sends after the corner remap
 CORNERS = ((0, 0), (0, 9), (9, 0), (9, 9))
 
-LIT = (35, 255, 200)         # HSV: amber
-DARK = (0, 0, 0)
-WIN = (85, 255, 255)         # HSV: green
+# THE PER-KEY VALUE IS IGNORED BY THE FIRMWARE. In every per-key mode,
+# Keychron's effect overwrites it with the GLOBAL brightness:
+#
+#     hsv   = per_key_led[i];
+#     hsv.v = rgb_matrix_config.hsv.v;      <- per-key v discarded
+#
+# (per_key_rgb.c; two modes even carry a commented-out `hsv.v =
+# per_key_led[i].v;`, so it was considered and deliberately disabled.)
+#
+# So a cell CANNOT be turned off individually, and these differ by HUE and
+# SATURATION only -- the third number is along for the ride. An earlier
+# version used (0, 0, 0) for unlit and got WHITE: h=0 s=0 at global
+# brightness is unsaturated, not dark.
+#
+# Amber and blue are chosen for separation rather than taste: near-opposite
+# hues, both fully saturated, and the standard pair that survives the common
+# forms of colour-vision deficiency.
+LIT = (35, 255, 255)         # amber
+DARK = (170, 255, 255)       # blue
+WIN = (85, 255, 255)         # green
 
 POLL_S = 0.01                # ~90/sec, matching the measured rate
 SHUFFLE_MOVES = 12
+
+
+@contextlib.contextmanager
+def quiet_terminal():
+    """Stop the pad's keypresses from typing into the terminal while playing.
+
+    Every key on this pad sends KC_1, so a game session otherwise fills the
+    scrollback with `1111111...`. Raw mode with echo off swallows them; the
+    original settings are restored on every exit path, including Ctrl-C.
+
+    Does nothing when stdin is not a tty (piped, or under a test runner), so
+    the game stays runnable in those contexts rather than raising.
+    """
+    if not sys.stdin.isatty():
+        yield
+        return
+    saved = termios.tcgetattr(sys.stdin)
+    try:
+        tty.setcbreak(sys.stdin.fileno())
+        yield
+    finally:
+        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
+        # discard anything typed while playing, so it does not land on the
+        # shell prompt the moment the game exits
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
 def read_matrix(fd):
@@ -138,33 +184,35 @@ def play(fd):
     saved_effect = via_get_effect(fd)
 
     try:
-        # Per-key colours render only while the matrix runs the custom
-        # PER_KEY_RGB effect. Discover it: QMK clamps an out-of-range mode to
-        # the last registered effect, and Keychron registers PER_KEY_RGB then
-        # MIXED_RGB last (keyboards/keychron/common/rgb/rgb_matrix_kb.inc).
-        via_set_effect(fd, RGB_MATRIX_MODE_MAX_SENTINEL)
-        per_key_effect = via_get_effect(fd) - 1
-        via_set_effect(fd, per_key_effect)
-        rgb(fd, PER_KEY_RGB_SET_TYPE, PER_KEY_RGB_SOLID)
+        with quiet_terminal():
+            # Per-key colours render only while the matrix runs the custom
+            # PER_KEY_RGB effect. Discover it: QMK clamps an out-of-range mode
+            # to the last registered effect, and Keychron registers
+            # PER_KEY_RGB then MIXED_RGB last
+            # (keyboards/keychron/common/rgb/rgb_matrix_kb.inc).
+            via_set_effect(fd, RGB_MATRIX_MODE_MAX_SENTINEL)
+            per_key_effect = via_get_effect(fd) - 1
+            via_set_effect(fd, per_key_effect)
+            rgb(fd, PER_KEY_RGB_SET_TYPE, PER_KEY_RGB_SOLID)
 
-        board = new_board()
-        render(fd, board)
-        was_pressed = set()
-        print("Lights Out -- press a key to toggle it and its neighbours.")
-        print("Clear the board to win. Ctrl-C to quit.")
+            board = new_board()
+            render(fd, board)
+            was_pressed = set()
+            print("Lights Out -- press a key to toggle it and its neighbours.")
+            print("Clear the board to win. Ctrl-C to quit.")
 
-        while True:
-            pressed = read_matrix(fd)
-            for cell in pressed - was_pressed:      # newly pressed only
-                apply_move(board, *cell)
-                render(fd, board)
-                if not any(board):
-                    print("solved -- new board")
-                    celebrate(fd)
-                    board = new_board()
+            while True:
+                pressed = read_matrix(fd)
+                for cell in pressed - was_pressed:      # newly pressed only
+                    apply_move(board, *cell)
                     render(fd, board)
-            was_pressed = pressed
-            time.sleep(POLL_S)
+                    if not any(board):
+                        print("solved -- new board")
+                        celebrate(fd)
+                        board = new_board()
+                        render(fd, board)
+                was_pressed = pressed
+                time.sleep(POLL_S)
 
     except KeyboardInterrupt:
         print("\nquitting")
