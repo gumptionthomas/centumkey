@@ -75,15 +75,36 @@ Four such readings were nearly recorded as findings.
 
 **A reply that does not echo the command is not yours.** Every reply this pad
 sends echoes the request -- bytes 0-1 for the `0xA8` frame, byte 0 for the VIA
-channel -- and `hid.py` now refuses one that does not. It did not always, and
-the cost was a run of `life` that stopped with "this pad reports 1 LEDs" while
-the identical call answered 100 a minute later. A stray report passed both
-checks that existed: byte 0 was not the `0xFF` sentinel, and byte 2 was `0`,
-which reads as success. The likeliest source is another client, because the
-kernel delivers a device's input reports to EVERY open handle, not only the one
-that asked -- Launcher in a Chrome tab is enough. That was never confirmed: it
-happened once and has not recurred. What is confirmed is that the check now
-names it instead of inventing an answer.
+channel, measured across five commands on both framings -- and `hid.py` refuses
+one that does not.
+
+It did not always. `life` once stopped with "this pad reports 1 LEDs" and then
+ran fine a minute later, because a stray report passed the only two checks
+there were: byte 0 was not the `0xFF` sentinel, and byte 2 was `0`, which reads
+as success. Byte 3 became the LED count. Several reports carry `01` there --
+`id_custom_get_value` answering with the effect index, or a switch matrix reply
+with row 0 column 8 held down.
+
+**How that report reached the read is still unknown**, and the negative results
+are worth as much as the positive one, because they are what stops the next
+person repeating the experiments:
+
+- It is not the refactor. The check is byte-identical to the one that shipped
+  with Lights Out, so `lights-out` would have failed the same way.
+- It is not the pad while awake: 100 LEDs from five fresh handles, and a
+  100-command `map` run that still cross-checks AGREE.
+- Nothing was queued in the kernel buffer before the first command, tested by
+  opening the interface and draining it without sending anything -- while
+  awake, after a replug, and after a lid-close that took the pad dark.
+- Another client is the obvious suspect, since the kernel delivers a device's
+  input reports to EVERY open handle and not only the one that asked. But
+  Launcher was not open, and nothing on the machine held a hidraw handle.
+
+The one condition never reproduced is the one that failed: an OVERNIGHT
+suspend, first command on waking. A few seconds of dark is evidently not the
+same thing. `open_pad` deliberately does NOT drain on open -- draining would be
+a fix for a mechanism nobody has demonstrated, and would permanently hide the
+evidence if this happens again.
 
 **Flashing needs a udev rule.** In bootloader mode the pad is a different USB
 device (`2e3c:df11`, Artery — not the `0483` STM32 the vendor dialog names), so
