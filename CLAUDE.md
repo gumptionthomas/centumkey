@@ -111,7 +111,8 @@ device (`2e3c:df11`, Artery — not the `0483` STM32 the vendor dialog names), s
 the normal rule does not match and Chrome can list it but not write to it.
 Launcher then shows a progress bar with nothing behind it, indistinguishable
 from a bricked board. The only evidence that separates them is `ls -l` on the
-device node. Rule lives in `~/dotfiles/install/etc/udev/rules.d/`.
+device node. Both rules live in `~/dotfiles/install/etc/udev/rules.d/` on this
+machine; the README now carries the hidraw one in full, for anyone else.
 
 ## Layout
 
