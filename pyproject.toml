@@ -17,3 +17,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/centumkey"]
+
+[tool.pytest.ini_options]
+# so `pytest` works from the project root without PYTHONPATH gymnastics
+pythonpath = ["src"]
+testpaths = ["tests"]
