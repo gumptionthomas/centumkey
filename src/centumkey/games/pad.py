@@ -156,9 +156,12 @@ def borrowed_pad(fd):
     The caller owns the file descriptor and closes it; this borrows what the
     pad shows, not the handle itself, so there is exactly one owner.
     """
-    reported = rgb(fd, RGB_GET_LED_COUNT)[3]
-    if reported != CELLS:
-        raise SystemExit(f"this pad reports {reported} LEDs; this game needs {CELLS}")
+    # the raw bytes go in the message because they are the whole diagnosis: a
+    # count this refuses is either the pad's real answer or somebody else's
+    reply = rgb(fd, RGB_GET_LED_COUNT)
+    if reply[3] != CELLS:
+        raise SystemExit(f"this pad reports {reply[3]} LEDs; this game needs {CELLS}\n"
+                         f"  reply: {reply.hex()}")
 
     check_corners(fd)
     saved_colours = read_all_colours(fd)

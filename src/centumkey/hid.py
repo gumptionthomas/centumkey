@@ -72,6 +72,28 @@ def transact(fd, payload, pad=0x00):
     return os.read(fd, REPORT_LEN)
 
 
+def mismatch(sent, reply):
+    """The message for a reply that answers a question we did not ask.
+
+    Every reply this pad sends echoes the command that prompted it -- measured
+    across both framings -- so one that does not is not ours, and believing it
+    is how a stray report becomes a plausible-looking answer. It cost an hour
+    once: a report carrying 0x01 in byte 3 passed the two checks that were here
+    (byte 0 was not the 0xFF sentinel, byte 2 was 0) and read as "this pad
+    reports 1 LEDs".
+
+    The likeliest source is another client. The kernel delivers a device's
+    input reports to EVERY open handle, not only the one that asked, so
+    anything else holding the pad -- Keychron Launcher in a Chrome tab, a
+    second copy of this program -- puts its answers in our queue too.
+    """
+    return (
+        f"reply does not answer command {sent}: it echoes 0x{reply[0]:02x}\n"
+        f"  reply: {reply.hex()}\n"
+        "  is something else talking to the pad? Launcher, or another centumkey"
+    )
+
+
 def rgb(fd, subcmd, *payload, pad=0x00):
     """Send an 0xA8 RGB-group command and return the reply, checking status."""
     reply = transact(fd, bytes([CMD_KEYCHRON_RGB, subcmd]) + bytes(payload), pad=pad)
@@ -80,6 +102,8 @@ def rgb(fd, subcmd, *payload, pad=0x00):
             f"firmware does not implement command 0xA8/0x{subcmd:02x}\n"
             f"  reply: {reply.hex()}"
         )
+    if reply[0] != CMD_KEYCHRON_RGB or reply[1] != subcmd:
+        raise SystemExit(mismatch(f"0xA8/0x{subcmd:02x}", reply))
     if reply[2] != 0:
         raise SystemExit(
             f"command 0xA8/0x{subcmd:02x} reported failure (status {reply[2]})\n"
@@ -101,6 +125,8 @@ def via(fd, cmd, *payload):
             f"firmware does not implement VIA command 0x{cmd:02x}\n"
             f"  reply: {reply.hex()}"
         )
+    if reply[0] != cmd:
+        raise SystemExit(mismatch(f"0x{cmd:02x}", reply))
     return reply
 def via_get_effect(fd):
     reply = via(fd, VIA_CUSTOM_GET_VALUE, VIA_CHANNEL_RGB_MATRIX, VIA_RGB_MATRIX_EFFECT)

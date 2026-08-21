@@ -73,6 +73,18 @@ exactly that.
 is a *fork*, and forks are excluded from code search. Use the contents API.
 Four such readings were nearly recorded as findings.
 
+**A reply that does not echo the command is not yours.** Every reply this pad
+sends echoes the request -- bytes 0-1 for the `0xA8` frame, byte 0 for the VIA
+channel -- and `hid.py` now refuses one that does not. It did not always, and
+the cost was a run of `life` that stopped with "this pad reports 1 LEDs" while
+the identical call answered 100 a minute later. A stray report passed both
+checks that existed: byte 0 was not the `0xFF` sentinel, and byte 2 was `0`,
+which reads as success. The likeliest source is another client, because the
+kernel delivers a device's input reports to EVERY open handle, not only the one
+that asked -- Launcher in a Chrome tab is enough. That was never confirmed: it
+happened once and has not recurred. What is confirmed is that the check now
+names it instead of inventing an answer.
+
 **Flashing needs a udev rule.** In bootloader mode the pad is a different USB
 device (`2e3c:df11`, Artery — not the `0483` STM32 the vendor dialog names), so
 the normal rule does not match and Chrome can list it but not write to it.
