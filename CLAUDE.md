@@ -86,8 +86,10 @@ device node. Rule lives in `~/dotfiles/install/etc/udev/rules.d/`.
 src/centumkey/
     protocol.py          command vocabulary, and what must never be sent
     hid.py               node discovery, framing
-    cli.py               features · count · map · type · set · effect · lights-out
+    cli.py               features · count · map · type · set · effect · lights-out · life
+    games/pad.py         borrow/restore, switch matrix, quiet terminal, host keys
     games/lights_out.py  the board is the keypad
+    games/life.py        10x10 torus; draw a pattern, then run it
 tests/                   board logic; runs with no hardware attached
 ```
 
