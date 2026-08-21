@@ -92,19 +92,56 @@ LED count: 100
 denied on /dev/hidrawN` means step 3 is incomplete — `ls -l /dev/hidrawN` should
 show `crw-rw---- root plugdev`, and `id` should list you in plugdev.
 
-**5. Free the corners.**
+**5. Update the firmware, if it is older than v1.0.1.**
 
-The four corner keys ship as RGB controls and change the lighting in firmware
-when pressed, out from under whatever the host is drawing. Remap them to `KC_1`
-in [Keychron Launcher](https://launcher.keychron.com) to get the whole 10×10
-grid; firmware v1.0.1 added support for exactly that. The games print a warning
-at startup naming any corner that still carries one.
+Open [Keychron Launcher](https://launcher.keychron.com) in a Chromium-based
+browser — it uses WebHID, which Firefox and Safari do not implement — and
+connect the pad. Launcher shows the installed version and offers the update.
 
-centumkey never flashes firmware. If you update it through Launcher anyway, note
-that the pad enumerates in bootloader mode as a completely different device —
-`2e3c:df11`, Artery, not the `0483` STMicro id Keychron's own dialog names — so
-this rule will not match it and the flash will appear to hang forever. That
-needs its own rule on `SUBSYSTEM=="usb", ATTR{idVendor}=="2e3c"`.
+There is no way to check first from the host: the pad answers VIA's
+firmware-version query with zeros, so Launcher is the only place the version is
+visible. v1.0.1 is the release that made the four corner keys remappable, and on
+anything older step 6 is impossible.
+
+**On Linux, flashing needs a second udev rule**, because in bootloader mode the
+pad is not the same USB device:
+
+```bash
+sudo tee /etc/udev/rules.d/99-keychron-dfu.rules > /dev/null <<'EOF'
+# Keychron C100 8K in BOOTLOADER mode -- a different device entirely.
+SUBSYSTEM=="usb", ATTR{idVendor}=="2e3c", ATTR{idProduct}=="df11", MODE="0660", GROUP="plugdev"
+EOF
+sudo udevadm control --reload-rules
+```
+
+It enumerates as `2e3c:df11` — Artery, *not* the `0483` STMicro id Keychron's own
+dialog tells you to look for — so the rule from step 2 does not match it and the
+node comes up `root:root`. Chrome can then list the device but not claim it, and
+Launcher sits on a progress bar with no write ever having started. That is
+indistinguishable from a bricked board; the only thing that separates them is
+`ls -l` on the device node. The chip keeps its bootloader in protected ROM, so
+an interrupted flash here is recoverable rather than fatal.
+
+**6. Remap the four corner keys to `1` on layer 0.**
+
+The corners ship as RGB controls — `0x7822` on the top two, `0x7821` on the
+bottom two — and change the lighting *in firmware* when pressed, out from under
+whatever the host is drawing. No host-side code can prevent it, which is why
+this is a setup step rather than something centumkey works around.
+
+In Launcher, with **layer 0** selected, click each of the four corners and
+assign `1`. All 100 keys then send the same keycode, which is exactly what this
+program expects: it tells keys apart by reading their position from the switch
+matrix, never by the character they send.
+
+To check, start a game and quit straight out of it. It names any corner that
+still carries an RGB control, and says nothing when all four are free:
+
+```
+$ centumkey life          # press q to quit
+warning: corner row 0 col 0 sends 0x7822, not KC_1 -- pressing it will change the lighting mid-game
+         remap the corners in Keychron Launcher to avoid this
+```
 
 ## The one rule
 

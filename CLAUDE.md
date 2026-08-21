@@ -112,7 +112,7 @@ the normal rule does not match and Chrome can list it but not write to it.
 Launcher then shows a progress bar with nothing behind it, indistinguishable
 from a bricked board. The only evidence that separates them is `ls -l` on the
 device node. Both rules live in `~/dotfiles/install/etc/udev/rules.d/` on this
-machine; the README now carries the hidraw one in full, for anyone else.
+machine; the README carries both in full, for anyone else, as install steps.
 
 ## Layout
 
