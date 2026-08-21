@@ -36,6 +36,13 @@ one — two modes carry a commented-out `hsv.v = per_key_led[i].v;`, so this is
 deliberate. **A key cannot be turned off individually.** Distinguish cells by
 hue and saturation. `(0, 0, 0)` renders as *white*, not dark.
 
+**Saturation carries a second signal, and it is legible across a desk.** Life
+uses it for the one thing brightness would have been for: dead cells are the
+same blue at `s=255` while the clock runs and `s=110` while you draw, so the
+board says which mode it is in. Confirmed by playing it — the pale blue is
+obvious at a glance, without looking at the terminal. That is a full state's
+worth of information the ignored VALUE would otherwise have cost.
+
 **`SET_COLOR` writes RAM; `RGB_SAVE` writes EEPROM.** Read from Keychron's
 `per_key_rgb.c`, then confirmed by power cycle: a colour set to `h=85` read
 back `h=0` afterwards.

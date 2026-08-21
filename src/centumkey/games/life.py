@@ -61,8 +61,9 @@ def random_board(rng=None, density=DENSITY):
 # Saturation is the one channel available for this. The firmware discards the
 # per-key VALUE -- every per-key mode overwrites it with the global brightness
 # (see the note in lights_out.py) -- so a cell cannot be dimmed. It CAN be
-# washed out towards white, and s=110 reads as clearly paler than s=255
-# without ever being mistaken for the amber.
+# washed out towards white: s=110 against s=255 is obvious at a glance across a
+# desk, and never mistakable for the amber. Measured by playing it, not derived
+# -- the pair was chosen before anyone had seen it on the hardware.
 LIVE = (35, 255, 255)        # amber
 DEAD_RUNNING = (170, 255, 255)   # blue
 DEAD_DRAWING = (170, 110, 255)   # the same blue, washed out
