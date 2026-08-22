@@ -55,6 +55,11 @@ three palettes, same layout.
 So saturation carries a second signal only where hue carries at most one. Life
 fits; a four-state board does not. The channel is not free.
 
+Battleship's answer was to put the whole signal on the WATER: saturated blue is
+your ocean, washed blue is theirs, and every other state is the same fully
+saturated colour on both boards. One hue under the wash, which is the case that
+works. Confirmed on the pad at `s=130` against `s=255`.
+
 **`SET_COLOR` writes RAM; `RGB_SAVE` writes EEPROM.** Read from Keychron's
 `per_key_rgb.c`, then confirmed by power cycle: a colour set to `h=85` read
 back `h=0` afterwards.

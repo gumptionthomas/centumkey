@@ -160,5 +160,5 @@ src/centumkey/
     games/pad.py         borrow the pad as a display, read the keys, give it back
     games/lights_out.py  the board is the keypad
     games/life.py        the board is the keypad, and it keeps moving
-    games/battleship.py  two oceans on one grid, told apart by saturation
+    games/battleship.py  two oceans on one grid, told apart by the water
 ```
