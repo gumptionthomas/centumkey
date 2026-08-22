@@ -74,7 +74,10 @@ def play(fd):
         try:
             board = new_board()
             render(fd, board)
-            was_pressed = set()
+            # seeded from the live matrix, not from nothing: a key already
+            # down would otherwise read as a fresh press (see battleship.py,
+            # where the same empty seed fired a shot between phases)
+            was_pressed = read_matrix(fd)
             print("Lights Out -- press a key to toggle it and its neighbours.")
             print("Clear the board to win. Ctrl-C to quit.")
 

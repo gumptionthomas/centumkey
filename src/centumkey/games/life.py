@@ -93,7 +93,10 @@ def play(fd, interval=GENERATION_S, density=DENSITY):
             running = False
             generation = 0
             recent = []          # the last two generations, for settling
-            was_pressed = set()
+            # seeded from the live matrix, not from nothing: a key already
+            # down would otherwise read as a fresh press (see battleship.py,
+            # where the same empty seed fired a shot between phases)
+            was_pressed = read_matrix(fd)
             next_tick = 0.0
 
             print("Game of Life -- press keys to draw a pattern, then run it.")

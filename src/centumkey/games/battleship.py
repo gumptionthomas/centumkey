@@ -283,7 +283,10 @@ def place_fleet(fd):
 
 
 def place_fleet_once(fd):
-    fleet, taken, was = [], set(), set()
+    # Seeded from what is down RIGHT NOW, not from nothing. A press is a key
+    # that appears in the matrix having been absent, so starting with an empty
+    # record turns whatever a finger is already resting on into a fresh press.
+    fleet, taken, was = [], set(), read_matrix(fd)
 
     # Placement draws YOUR ocean, so it is drawn washed out, like your ocean is
     # for the rest of the game. The board saturating as the first shot is fired
@@ -345,7 +348,10 @@ def play(fd, seed=None):
             # amber -- but the computer is told when a ship goes down, and stops
             # probing around the wreck, exactly as an opponent would.
             their_shots, their_hits, their_sunk = set(), set(), set()
-            was, showing_mine = set(), False
+            # Same seeding as placement, and this is where it actually bit: a
+            # finger is usually still on the last ship's stern when placement
+            # ends, and an empty record fired a shot at it before you had aimed.
+            was, showing_mine = read_matrix(fd), False
 
             def draw(mine_board=None, flash=None):
                 """Whichever board is up -- or a named one, for their turn."""

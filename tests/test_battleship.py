@@ -160,3 +160,47 @@ def test_every_state_is_legibly_saturated_except_the_two_that_are_meant_not_to_b
 
 def test_the_splash_is_not_any_board_colour():
     assert FLASH not in {colour(s, m) for s in STATES for m in (False, True)}
+
+
+# --- the pad between phases ---------------------------------------------------
+
+
+def held_pad(monkeypatch, taps, polls_before_quit=80):
+    """A stubbed pad that plays `taps` and then HOLDS the last one down.
+
+    Which is what a hand does. You press the stern of your last ship and the
+    game moves on to firing while your finger is still on the key.
+    """
+    from centumkey.games import battleship
+
+    queue = []
+    for cell in taps:
+        queue += [{cell}, set()]
+    queue[-1] = {taps[-1]}                      # never let go of the last one
+    keys = [None] * polls_before_quit + ["q"]
+
+    monkeypatch.setattr(battleship, "read_matrix",
+                        lambda fd: queue.pop(0) if queue else {taps[-1]})
+    monkeypatch.setattr(battleship, "poll_key",
+                        lambda: keys.pop(0) if keys else "q")
+    monkeypatch.setattr(battleship, "write_colours", lambda fd, colours: None)
+    monkeypatch.setattr(battleship, "borrowed_pad",
+                        lambda fd: __import__("contextlib").nullcontext())
+    for slow in ("POLL_S", "BLINK_S", "SWEEP_S", "SETTLE_S", "SPLASH_S"):
+        monkeypatch.setattr(battleship, slow, 0)
+
+
+def test_a_key_still_held_from_placement_does_not_fire_a_shot(monkeypatch, capsys):
+    """The bug: firing began with an empty record of what was already down, so
+    the finger resting on the last ship's stern read as a fresh press and the
+    game took a shot nobody aimed."""
+    from centumkey.games import battleship
+
+    placement = [(0, 0), (0, 4), (1, 0), (1, 3), (2, 0),
+                 (2, 2), (3, 0), (3, 2), (4, 0), (4, 1)]
+    held_pad(monkeypatch, placement)
+    battleship.play(None, seed=1)
+
+    printed = capsys.readouterr().out
+    assert "miss" not in printed, "a shot was fired by a key nobody pressed"
+    assert "hit" not in printed
