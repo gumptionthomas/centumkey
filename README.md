@@ -15,6 +15,9 @@ Lights Out -- press a key to toggle it and its neighbours.
 
 $ centumkey life
 Game of Life -- press keys to draw a pattern, then run it.
+
+$ centumkey battleship
+Battleship -- place five ships, then trade shots with the computer.
 ```
 
 ## Why it exists
@@ -152,8 +155,10 @@ the EEPROM, jump to the bootloader, or write the keymap. See `protocol.py`.
 src/centumkey/
     protocol.py          the command vocabulary, and what must never be sent
     hid.py               node discovery and framing
-    cli.py               features · count · map · type · set · effect · lights-out · life
+    cli.py               features · count · map · type · set · effect
+                         lights-out · life · battleship
     games/pad.py         borrow the pad as a display, read the keys, give it back
     games/lights_out.py  the board is the keypad
     games/life.py        the board is the keypad, and it keeps moving
+    games/battleship.py  one board, two oceans, and only one of them at a time
 ```

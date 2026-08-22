@@ -127,10 +127,12 @@ machine; the README carries both in full, for anyone else, as install steps.
 src/centumkey/
     protocol.py          command vocabulary, and what must never be sent
     hid.py               node discovery, framing
-    cli.py               features · count · map · type · set · effect · lights-out · life
+    cli.py               features · count · map · type · set · effect
+                         lights-out · life · battleship
     games/pad.py         borrow/restore, switch matrix, quiet terminal, host keys
     games/lights_out.py  the board is the keypad
     games/life.py        10x10 torus; draw a pattern, then run it
+    games/battleship.py  10x10, no wrap; place by two taps, then trade shots
 tests/                   board logic; runs with no hardware attached
 ```
 

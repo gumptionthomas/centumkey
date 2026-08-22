@@ -236,6 +236,15 @@ def build_parser():
         help="play Lights Out on the pad's 10x10 grid; RAM only, restores on exit",
     )
 
+    battleship = sub.add_parser(
+        "battleship",
+        help="play Battleship against the computer; RAM only, restores on exit",
+    )
+    battleship.add_argument(
+        "--seed", type=int, default=None, metavar="N",
+        help="fix the computer's fleet and aim, so a game can be replayed",
+    )
+
     life = sub.add_parser(
         "life",
         help="Conway's Game of Life on the pad's 10x10 torus; RAM only, restores on exit",
@@ -259,6 +268,13 @@ def cmd_lights_out(fd, args):
     return play(fd)
 
 
+def cmd_battleship(fd, args):
+    """Hand the open pad to the game. main() still owns and closes the handle."""
+    from .games.battleship import play
+
+    return play(fd, seed=args.seed)
+
+
 def cmd_life(fd, args):
     """Hand the open pad to the game. main() still owns and closes the handle."""
     from .games.life import play
@@ -275,6 +291,7 @@ VERBS = {
     "effect": cmd_effect,
     "lights-out": cmd_lights_out,
     "life": cmd_life,
+    "battleship": cmd_battleship,
 }
 
 
