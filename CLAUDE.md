@@ -31,10 +31,33 @@ agreed: `RGB_GET_LED_COUNT` and the row/column map from `RGB_GET_LED_IDX`.
 false`), so a full redraw costs 12 reports.
 
 **The per-key VALUE is ignored — measured on this pad, not just read in the
-source.** Every per-key mode does `hsv.v = rgb_matrix_config.hsv.v`, discarding
-the per-key brightness for the global one, and two modes carry a commented-out
-`hsv.v = per_key_led[i].v;`, so it is deliberate. But that source is the shared
-Keychron tree rather than this pad's build, so it was tested directly: a value
+source.** The mode this project uses, `per_key_rgb_solid`, takes hue and
+saturation from `per_key_led[i]` and then overwrites the value outright with
+`hsv.v = rgb_matrix_config.hsv.v`. The other per-key modes compute a value of
+their own — breathing, fade, reactive splash — and every one derives it from the
+global brightness, never from `per_key_led[i].v`.
+
+**It is a policy, not a limit.** Those built-in effects vary brightness per key
+on every frame, so the panel and the driver can plainly do it; the firmware just
+declines to let the HOST set what its own effects set freely. Two of the modes
+carry the enabling code commented out, and its shape shows the intent was
+careful rather than absent:
+
+```c
+// if (per_key_led[i].v < hsv.v)
+//     hsv.v = per_key_led[i].v;
+```
+
+That is a clamp DOWNWARD — a host value could only darken a key relative to the
+global brightness, never exceed it — which keeps the pad's own brightness keys
+working as the master control. The likeliest reason it is disabled is the
+failure it would otherwise allow: a key dimmed to nothing that the brightness
+keys cannot recover, on a board that then looks broken. `per_key_rgb_solid`, the
+mode we use, does not even carry the commented-out form; enabling it there would
+mean editing the assignment, not uncommenting a line.
+
+That source is the shared Keychron tree rather than this pad's build, so it was
+tested directly: a value
 ladder from 0 to 255 across the ten rows renders FLAT — at `s=255`, again at
 `s=0` where brightness would show most, and again as alternating rows of
 `v=255` and `v=0`, which are indistinguishable.
@@ -165,6 +188,15 @@ suspend, first command on waking. A few seconds of dark is evidently not the
 same thing. `open_pad` deliberately does NOT drain on open -- draining would be
 a fix for a mechanism nobody has demonstrated, and would permanently hide the
 evidence if this happens again.
+
+**The C100's source is not published, but the 8K family is.**
+`Keychron/qmk_firmware` branch `2025q3` carries `c1_pro_8k`, `c2_pro_8k`,
+`c3_pro_8k`, `v1_8k`, `v3_8k` and `v6_8k`, and its
+`keyboards/keychron/common/rgb/per_key_rgb.c` is where the value handling above
+was read. No branch carries a `c100` — checked across `master`, `playground`,
+`wireless_playground`, `wired_wb`, `2025q3` and `hall_effect_playground` — so
+that is the branch to watch. Read it through the contents API, for the reason
+in the warning above.
 
 **Flashing needs a udev rule.** In bootloader mode the pad is a different USB
 device (`2e3c:df11`, Artery — not the `0483` STM32 the vendor dialog names), so
