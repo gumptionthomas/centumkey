@@ -151,7 +151,8 @@ PALETTE = {
 FLASH = (0, 0, 0)
 
 BLINK_S = 0.25               # slow enough to read as blinking, not flickering
-SPLASH_S = 1.2
+SPLASH_S = 1.2               # their shot landing on you
+SHOT_S = 0.6                 # your own result: shorter, you are waiting to fire again
 SETTLE_S = 0.4
 SWEEP_S = 0.05
 
@@ -199,7 +200,7 @@ def paint(fd, colour_of):
     write_colours(fd, [colour_of((i // SIDE, i % SIDE)) for i in range(CELLS)])
 
 
-def render_theirs(fd, shots, hits, sunk, revealed=()):
+def render_theirs(fd, shots, hits, sunk, revealed=(), flash=()):
     """Their ocean: what you have learned by shooting at it.
 
     An intact enemy ship is drawn as open water, because that is the game.
@@ -214,10 +215,10 @@ def render_theirs(fd, shots, hits, sunk, revealed=()):
         if cell in revealed:
             return SHIP
         return MISS if cell in shots else WATER
-    paint(fd, lambda cell: colour(state_of(cell)))
+    paint(fd, lambda cell: FLASH if cell in flash else colour(state_of(cell)))
 
 
-def render_mine(fd, fleet, shots, hits, sunk, flash=None):
+def render_mine(fd, fleet, shots, hits, sunk, flash=()):
     """Your ocean: your fleet, and what they have managed to do to it."""
     placed = {cell for ship in fleet for cell in ship}
 
@@ -229,25 +230,30 @@ def render_mine(fd, fleet, shots, hits, sunk, flash=None):
         if cell in placed:
             return SHIP
         return MISS if cell in shots else WATER
-    paint(fd, lambda cell: FLASH if cell == flash
+    paint(fd, lambda cell: FLASH if cell in flash
           else colour(state_of(cell), mine=True))
 
 
-def blink(render, cell, seconds=SPLASH_S):
-    """Hold a board with one cell blinking, then leave it steady for a beat.
+def blink(render, cells, seconds=SPLASH_S, settle=SETTLE_S):
+    """Hold a board with some cells blinking, then leave it steady.
 
-    Brightness is the one channel the firmware takes away, so a splash cannot be
+    Brightness is the one channel the firmware takes away, so a result cannot be
     made to stand out by being brighter. Time is still ours, and a blink on an
     otherwise still board is unmissable.
+
+    Takes a SET of cells, not one, because the shot that sinks a ship should
+    show you the whole hull rather than the single square you happened to hit.
     """
+    cells = tuple(cells)
     end = time.monotonic() + seconds
     lit = True
     while time.monotonic() < end:
-        render(flash=cell if lit else None)
+        render(flash=cells if lit else ())
         lit = not lit
         time.sleep(BLINK_S)
-    render(flash=None)
-    time.sleep(SETTLE_S)         # let the settled board be seen before it flips
+    render(flash=())
+    if settle:
+        time.sleep(settle)       # let the settled board be seen before it flips
 
 
 def sweep(fd, filled):
@@ -353,12 +359,12 @@ def play(fd, seed=None):
             # ends, and an empty record fired a shot at it before you had aimed.
             was, showing_mine = read_matrix(fd), False
 
-            def draw(mine_board=None, flash=None):
-                """Whichever board is up -- or a named one, for their turn."""
+            def draw(mine_board=None, flash=()):
+                """Whichever board is up -- or a named one, for a result."""
                 if mine_board if mine_board is not None else showing_mine:
                     render_mine(fd, mine, their_shots, their_hits, their_sunk, flash)
                 else:
-                    render_theirs(fd, my_shots, my_hits, my_sunk)
+                    render_theirs(fd, my_shots, my_hits, my_sunk, flash=flash)
 
             print("\nfleet placed. The board is THEIR ocean now -- fire away.")
             draw()
@@ -389,7 +395,14 @@ def play(fd, seed=None):
                         print(f"  HIT -- their {NAMES[theirs.index(ship)]} is sunk")
                     else:
                         print("  hit")
-                draw()
+                # Flash your own result the way theirs is flashed at you -- the
+                # whole hull when the shot sinks something, so you see what you
+                # got rather than the one square you happened to hit. No settle
+                # afterwards: the board already shows the result and you are
+                # waiting to fire again.
+                hull = ship if ship is not None and is_sunk(ship, my_hits) else (cell,)
+                blink(lambda flash: draw(mine_board=False, flash=flash), hull,
+                      seconds=SHOT_S, settle=0)
                 if all_sunk(theirs, my_hits):
                     print(f"\nyou win -- their fleet gone in {len(my_shots)} shots")
                     sweep(fd, colour(SUNK))
@@ -410,7 +423,9 @@ def play(fd, seed=None):
                         print(f"  they sank your {name}")
                     else:
                         print(f"  they hit your {name}")
-                blink(lambda flash: draw(mine_board=True, flash=flash), target)
+                splash = (struck if struck is not None and is_sunk(struck, their_hits)
+                          else (target,))
+                blink(lambda flash: draw(mine_board=True, flash=flash), splash)
                 if all_sunk(mine, their_hits):
                     print(f"\nyour fleet is gone, after {len(their_shots)} shots")
                     print("  their fleet, including the ships you never found:")
