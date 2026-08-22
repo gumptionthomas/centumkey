@@ -30,11 +30,26 @@ agreed: `RGB_GET_LED_COUNT` and the row/column map from `RGB_GET_LED_IDX`.
 **Colours are HSV, at most 9 LEDs per command** (`if (count > 9) return
 false`), so a full redraw costs 12 reports.
 
-**The per-key VALUE is ignored.** Every per-key mode does `hsv.v =
-rgb_matrix_config.hsv.v`, discarding the per-key brightness for the global
-one — two modes carry a commented-out `hsv.v = per_key_led[i].v;`, so this is
-deliberate. **A key cannot be turned off individually.** Distinguish cells by
-hue and saturation. `(0, 0, 0)` renders as *white*, not dark.
+**The per-key VALUE is ignored — measured on this pad, not just read in the
+source.** Every per-key mode does `hsv.v = rgb_matrix_config.hsv.v`, discarding
+the per-key brightness for the global one, and two modes carry a commented-out
+`hsv.v = per_key_led[i].v;`, so it is deliberate. But that source is the shared
+Keychron tree rather than this pad's build, so it was tested directly: a value
+ladder from 0 to 255 across the ten rows renders FLAT — at `s=255`, again at
+`s=0` where brightness would show most, and again as alternating rows of
+`v=255` and `v=0`, which are indistinguishable.
+
+That also excludes a CLAMP, which the observation this note used to rest on
+never did. `(0, 0, 0)` coming up white is equally consistent with v being
+replaced and with low values being floored to a minimum, and a floor would have
+left the top of the ladder visibly graded. It is not.
+
+**The array stores v faithfully** — the ladder reads back exactly as written —
+so the discard happens at render, not at write. That is why nothing was ever
+noticed: every write this codebase makes uses `v=255`.
+
+**A key cannot be turned off individually.** Distinguish cells by hue and
+saturation. `(0, 0, 0)` renders as *white*, not dark.
 
 **Saturation carries a second signal, and it is legible across a desk.** Life
 uses it for the one thing brightness would have been for: dead cells are the
