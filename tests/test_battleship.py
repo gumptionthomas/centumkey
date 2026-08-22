@@ -173,7 +173,11 @@ def held_pad(monkeypatch, taps, polls_before_quit=80):
     """
     from centumkey.games import battleship
 
-    queue = []
+    # A leading empty poll for each phase's seed read, which asks the matrix
+    # what is ALREADY down before it starts watching for changes. Without them
+    # the seed swallows a tap, placement never completes, and this test passes
+    # by doing nothing.
+    queue = [set()]
     for cell in taps:
         queue += [{cell}, set()]
     queue[-1] = {taps[-1]}                      # never let go of the last one
@@ -204,3 +208,51 @@ def test_a_key_still_held_from_placement_does_not_fire_a_shot(monkeypatch, capsy
     printed = capsys.readouterr().out
     assert "miss" not in printed, "a shot was fired by a key nobody pressed"
     assert "hit" not in printed
+
+
+# --- flashing a result --------------------------------------------------------
+
+
+def drawn(monkeypatch):
+    """Capture the frames a render pushes, instead of sending them to a pad."""
+    from centumkey.games import battleship
+
+    frames = []
+    monkeypatch.setattr(battleship, "write_colours",
+                        lambda fd, colours: frames.append(list(colours)))
+    return frames
+
+
+def test_their_ocean_flashes_every_cell_it_is_given(monkeypatch):
+    """A sinking shot flashes the whole hull, not just the cell you hit."""
+    from centumkey.games import battleship
+
+    frames = drawn(monkeypatch)
+    ship = ship_cells((3, 3), (3, 5), 3)
+    battleship.render_theirs(None, set(ship), set(ship), set(ship), flash=ship)
+
+    board = frames[-1]
+    for row, col in ship:
+        assert board[row * 10 + col] == FLASH
+    assert board[0] == colour(WATER), "cells outside the flash should be untouched"
+
+
+def test_your_ocean_flashes_every_cell_it_is_given(monkeypatch):
+    from centumkey.games import battleship
+
+    frames = drawn(monkeypatch)
+    ship = ship_cells((7, 2), (7, 3), 2)
+    battleship.render_mine(None, [ship], set(ship), set(ship), set(ship), flash=ship)
+
+    board = frames[-1]
+    for row, col in ship:
+        assert board[row * 10 + col] == FLASH
+    assert board[0] == colour(WATER, mine=True)
+
+
+def test_a_flash_of_nothing_leaves_the_board_alone(monkeypatch):
+    from centumkey.games import battleship
+
+    frames = drawn(monkeypatch)
+    battleship.render_theirs(None, set(), set(), set())
+    assert set(frames[-1]) == {colour(WATER)}
