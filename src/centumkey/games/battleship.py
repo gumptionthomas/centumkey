@@ -122,19 +122,27 @@ def next_target(shots, live_hits, rng=None):
     return rng.choice(candidates) if candidates else None
 
 
-# WHICH BOARD you are looking at is carried by SATURATION -- the signal Life
-# measured as legible across a desk -- and WHAT A CELL HOLDS is carried by hue.
-# The vocabulary is the same on both: green is a ship cell you can see, amber is
-# a cell that has been hit, cyan is water somebody has already shot at.
+# IDENTITY RIDES ON THE WATER, and on nothing else. Only the two waters differ
+# between the boards -- saturated blue is yours, washed blue is theirs -- and
+# every other state is the same colour on both, at full saturation.
 #
-# That split is what makes two boards fit on one grid. The alternative, packing
-# both oceans into every cell at once, is encodable and unreadable: cell (3,4)
-# would have to say what you fired at on their ocean AND what is sitting on
-# yours, and a board you decode is not a board you glance at.
-WATER, MISS, HIT, SHIP = "water", "miss", "hit", "ship"
-HUES = {WATER: 170, MISS: 128, HIT: 35, SHIP: 85}      # blue, cyan, amber, green
-THEIR_SATURATION = 255
-MY_SATURATION = 110
+# An earlier scheme washed EVERY cell of your ocean to say whose it was, leaving
+# hue free for state. It failed on the pad: at s=110 four hues are not tellable
+# apart and the computer's misses vanished into your own water. Moving the miss
+# hue right across the wheel barely helped, so it was saturation crushing hue in
+# general rather than one bad pairing (issue #5). Life's saturation trick is
+# real, but it needs hue to be carrying nothing else -- one hue under the wash,
+# not four.
+WATER, MISS, HIT, SHIP, SUNK = "water", "miss", "hit", "ship", "sunk"
+
+MY_WATER = (170, 255, 255)       # blue, saturated
+THEIR_WATER = (170, 130, 255)    # the same blue, washed out
+PALETTE = {
+    MISS: (0, 255, 255),         # red -- a shot that found nothing
+    HIT: (0, 120, 255),          # pink -- the same red, one step on: it found a ship
+    SHIP: (85, 255, 255),        # green -- an intact hull you are allowed to see
+    SUNK: (210, 255, 255),       # purple -- a hull that is gone, on either board
+}
 
 # A fully unsaturated colour renders WHITE on this pad -- the quirk that cost an
 # afternoon when DARK = (0, 0, 0) lit up the whole board in Lights Out. It is the
@@ -151,8 +159,10 @@ NAMES = [name for _, name in FLEET]
 
 
 def colour(state, mine=False):
-    """The HSV for a cell: hue says what it holds, saturation says whose it is."""
-    return (HUES[state], MY_SATURATION if mine else THEIR_SATURATION, 255)
+    """The HSV for a cell. Only WATER cares whose ocean it is on."""
+    if state == WATER:
+        return MY_WATER if mine else THEIR_WATER
+    return PALETTE[state]
 
 
 class Quit(Exception):
@@ -189,30 +199,38 @@ def paint(fd, colour_of):
     write_colours(fd, [colour_of((i // SIDE, i % SIDE)) for i in range(CELLS)])
 
 
-def render_theirs(fd, shots, hits, sunk):
-    """Their ocean: what you have learned by shooting at it."""
+def render_theirs(fd, shots, hits, sunk, revealed=()):
+    """Their ocean: what you have learned by shooting at it.
+
+    An intact enemy ship is drawn as open water, because that is the game.
+    `revealed` is the exception, and it comes at the end: the hulls you never
+    found, shown in the green that means an intact ship everywhere else.
+    """
     def state_of(cell):
         if cell in sunk:
-            return SHIP              # a sunk ship is the only one you can see
+            return SUNK
         if cell in hits:
             return HIT
+        if cell in revealed:
+            return SHIP
         return MISS if cell in shots else WATER
     paint(fd, lambda cell: colour(state_of(cell)))
 
 
-def render_mine(fd, fleet, shots, hits, flash=None):
+def render_mine(fd, fleet, shots, hits, sunk, flash=None):
     """Your ocean: your fleet, and what they have managed to do to it."""
     placed = {cell for ship in fleet for cell in ship}
 
-    def colour_of(cell):
-        if cell == flash:
-            return FLASH
+    def state_of(cell):
+        if cell in sunk:
+            return SUNK
         if cell in hits:
-            return colour(HIT, mine=True)
+            return HIT
         if cell in placed:
-            return colour(SHIP, mine=True)
-        return colour(MISS if cell in shots else WATER, mine=True)
-    paint(fd, colour_of)
+            return SHIP
+        return MISS if cell in shots else WATER
+    paint(fd, lambda cell: FLASH if cell == flash
+          else colour(state_of(cell), mine=True))
 
 
 def blink(render, cell, seconds=SPLASH_S):
@@ -240,6 +258,19 @@ def sweep(fd, filled):
                            for i in range(CELLS)])
         time.sleep(SWEEP_S)
     time.sleep(SETTLE_S)
+
+
+def reveal(fd, theirs, shots, hits, sunk, seconds=5.0):
+    """Their whole fleet, once a game is over.
+
+    Only worth doing when you lose. Win and every enemy hull is already sunk and
+    purple -- the board has revealed itself. Lose and this is the only time you
+    get to see the ships you never found, in the green that means an intact hull
+    on your own ocean all game.
+    """
+    unfound = {cell for ship in theirs for cell in ship} - hits
+    render_theirs(fd, shots, hits, sunk, revealed=unfound)
+    time.sleep(seconds)
 
 
 def place_fleet(fd):
@@ -319,7 +350,7 @@ def play(fd, seed=None):
             def draw(mine_board=None, flash=None):
                 """Whichever board is up -- or a named one, for their turn."""
                 if mine_board if mine_board is not None else showing_mine:
-                    render_mine(fd, mine, their_shots, their_hits, flash)
+                    render_mine(fd, mine, their_shots, their_hits, their_sunk, flash)
                 else:
                     render_theirs(fd, my_shots, my_hits, my_sunk)
 
@@ -355,7 +386,7 @@ def play(fd, seed=None):
                 draw()
                 if all_sunk(theirs, my_hits):
                     print(f"\nyou win -- their fleet gone in {len(my_shots)} shots")
-                    sweep(fd, colour(SHIP))
+                    sweep(fd, colour(SUNK))
                     break
 
                 # Their turn. The board flips to your ocean, the shot blinks on
@@ -376,7 +407,8 @@ def play(fd, seed=None):
                 blink(lambda flash: draw(mine_board=True, flash=flash), target)
                 if all_sunk(mine, their_hits):
                     print(f"\nyour fleet is gone, after {len(their_shots)} shots")
-                    sweep(fd, colour(HIT, mine=True))
+                    print("  their fleet, including the ships you never found:")
+                    reveal(fd, theirs, my_shots, my_hits, my_sunk)
                     break
                 draw()
 

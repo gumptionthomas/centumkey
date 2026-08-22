@@ -9,6 +9,7 @@ from centumkey.games.battleship import (
     HIT,
     MISS,
     SHIP,
+    SUNK,
     WATER,
     all_sunk,
     colour,
@@ -107,30 +108,54 @@ def test_with_no_live_hits_the_computer_hunts_anywhere():
 
 # --- the palette -------------------------------------------------------------
 #
-# Which board you are looking at is carried by SATURATION, and what a cell means
-# is carried by HUE. These tests hold that rule to the code, so it cannot decay
-# into a list of hand-picked constants that happen to look right today.
+# An earlier scheme carried WHICH BOARD in the saturation of every cell, with
+# hue free for state. Played on the pad, that failed: at s=110 four hues are not
+# tellable apart, and the computer's misses could not be found in your own
+# ocean. Moving the miss hue right across the wheel barely helped, so it was
+# saturation crushing hue in general (issue #5).
+#
+# So identity now rides on ONE hue. Only the water differs between boards --
+# saturated blue is yours, washed blue is theirs -- which is the case Life
+# measured as legible. Every other state is the same on both, at full
+# saturation, where hue survives.
 
-STATES = (WATER, MISS, HIT, SHIP)
+STATES = (WATER, MISS, HIT, SHIP, SUNK)
 
 
-@pytest.mark.parametrize("state", STATES)
-def test_a_state_is_the_same_hue_on_both_boards(state):
-    assert colour(state, mine=False)[0] == colour(state, mine=True)[0]
+def test_only_the_water_differs_between_the_two_boards():
+    for state in (MISS, HIT, SHIP, SUNK):
+        assert colour(state, mine=True) == colour(state, mine=False)
+    assert colour(WATER, mine=True) != colour(WATER, mine=False)
 
 
-@pytest.mark.parametrize("state", STATES)
-def test_the_two_boards_differ_only_in_saturation(state):
-    theirs, mine = colour(state, mine=False), colour(state, mine=True)
-    assert theirs != mine
-    assert (theirs[0], theirs[2]) == (mine[0], mine[2])
+def test_the_two_waters_are_one_hue_at_two_saturations():
+    """The identity signal, and the whole of it."""
+    mine, theirs = colour(WATER, mine=True), colour(WATER, mine=False)
+    assert mine[0] == theirs[0]
+    assert mine[1] > theirs[1]
+
+
+def test_damage_is_the_miss_colour_with_the_saturation_taken_out():
+    """Pink is red washed out, and that is the point: a shot that found a ship
+    is the same event as a shot that did not, one step further on."""
+    assert colour(HIT)[0] == colour(MISS)[0]
+    assert colour(HIT)[1] < colour(MISS)[1]
 
 
 @pytest.mark.parametrize("mine", (False, True))
 def test_no_two_states_share_a_colour_on_one_board(mine):
-    """The guard that matters: adding a fifth state must not silently reuse a
-    hue and make two different things on the board look identical."""
+    """The guard that matters: a new state must not quietly reuse a colour and
+    make two different things on the board look identical."""
     assert len({colour(state, mine=mine) for state in STATES}) == len(STATES)
+
+
+def test_every_state_is_legibly_saturated_except_the_two_that_are_meant_not_to_be():
+    """Washed is a signal, not a default. Only their water and pink damage are
+    below full saturation, and neither is as washed out as the s=110 that
+    failed."""
+    washed = {state for state in STATES if colour(state)[1] < 255}
+    assert washed == {WATER, HIT}
+    assert all(colour(state)[1] >= 120 for state in STATES)
 
 
 def test_the_splash_is_not_any_board_colour():
