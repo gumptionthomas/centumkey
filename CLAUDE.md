@@ -132,7 +132,7 @@ src/centumkey/
     games/pad.py         borrow/restore, switch matrix, quiet terminal, host keys
     games/lights_out.py  the board is the keypad
     games/life.py        10x10 torus; draw a pattern, then run it
-    games/battleship.py  10x10, no wrap; place by two taps, then trade shots
+    games/battleship.py  10x10, no wrap; two oceans, flipped with space
 tests/                   board logic; runs with no hardware attached
 ```
 

@@ -4,8 +4,14 @@ import random
 import pytest
 
 from centumkey.games.battleship import (
+    FLASH,
     FLEET,
+    HIT,
+    MISS,
+    SHIP,
+    WATER,
     all_sunk,
+    colour,
     is_sunk,
     next_target,
     random_fleet,
@@ -97,3 +103,35 @@ def test_with_no_live_hits_the_computer_hunts_anywhere():
     """Not adjacency-bound when nothing is wounded -- otherwise it would stall."""
     rng = random.Random(5)
     assert next_target(set(), set(), rng) is not None
+
+
+# --- the palette -------------------------------------------------------------
+#
+# Which board you are looking at is carried by SATURATION, and what a cell means
+# is carried by HUE. These tests hold that rule to the code, so it cannot decay
+# into a list of hand-picked constants that happen to look right today.
+
+STATES = (WATER, MISS, HIT, SHIP)
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_state_is_the_same_hue_on_both_boards(state):
+    assert colour(state, mine=False)[0] == colour(state, mine=True)[0]
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_the_two_boards_differ_only_in_saturation(state):
+    theirs, mine = colour(state, mine=False), colour(state, mine=True)
+    assert theirs != mine
+    assert (theirs[0], theirs[2]) == (mine[0], mine[2])
+
+
+@pytest.mark.parametrize("mine", (False, True))
+def test_no_two_states_share_a_colour_on_one_board(mine):
+    """The guard that matters: adding a fifth state must not silently reuse a
+    hue and make two different things on the board look identical."""
+    assert len({colour(state, mine=mine) for state in STATES}) == len(STATES)
+
+
+def test_the_splash_is_not_any_board_colour():
+    assert FLASH not in {colour(s, m) for s in STATES for m in (False, True)}
