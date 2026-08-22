@@ -166,6 +166,7 @@ def borrowed_pad(fd):
     check_corners(fd)
     saved_colours = read_all_colours(fd)
     saved_effect = via_get_effect(fd)
+    inherited = False
 
     try:
         with quiet_terminal():
@@ -176,9 +177,18 @@ def borrowed_pad(fd):
             # (keyboards/keychron/common/rgb/rgb_matrix_kb.inc).
             via_set_effect(fd, RGB_MATRIX_MODE_MAX_SENTINEL)
             per_key_effect = via_get_effect(fd) - 1
+            # Finding the pad already in per-key mode means an earlier run did
+            # not get to restore. Putting it back is then faithful and useless:
+            # the pad is left on a static board, looking broken. We cannot know
+            # what the effect was before that run, so say so rather than guess.
+            inherited = saved_effect == per_key_effect
             via_set_effect(fd, per_key_effect)
             rgb(fd, PER_KEY_RGB_SET_TYPE, PER_KEY_RGB_SOLID)
             yield
     finally:
         write_colours(fd, saved_colours)
         via_set_effect(fd, saved_effect)
+        if inherited:
+            print(f"note: the pad was already on effect {saved_effect}, the per-key one,"
+                  " so it has\n      been left there -- an earlier run exited without"
+                  " restoring.\n      `centumkey effect 1` puts an animated one back.")

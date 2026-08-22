@@ -54,6 +54,27 @@ looks broken. The index is **discovered, not hardcoded**: QMK clamps an
 out-of-range mode to the last registered effect, and Keychron registers
 `PER_KEY_RGB` then `MIXED_RGB` last.
 
+**The LAST effect draws crosses over the per-key colours, and discovery lands on
+it.** On this pad the clamp gives 24 and `PER_KEY_RGB` is 23. Effect 24 renders
+the per-key array *and* stamps five-cell plus shapes near the corners — red at
+the top, blue at the bottom — while 23 with identical colours is clean. Measured
+by setting each one directly, so the sentinel is not the culprit; landing on 24
+is. The discovery dance is on 24 for about 20ms every startup, which is a blink,
+not a state: leaving 24 clears them.
+
+That matters because the array is NO evidence here. A uniform fill reads back
+100/100 correct while the panel shows crosses, because the effect draws over
+what we store. Four rounds went into testing our own rendering before the cheap
+control -- unplug the pad, look at it with nothing running -- said the crosses
+were not there at all.
+
+**A run that exits without restoring poisons every run after it.** The effect
+left behind is the per-key one, so the next game saves THAT as the effect to
+restore and faithfully puts it back, and the pad sits in a static per-key board
+looking dead. `borrowed_pad` says so on exit when it notices it inherited the
+effect it was about to select. None of this is EEPROM: a replug came back on
+effect 1, so the stuck value only ever lived in RAM.
+
 **`noeeprom` does not mean "never persists".** QMK's `eeconfig_flag(v)` does
 `dirty |= v` — passing `false` declines to *mark* the config dirty rather than
 preventing a write, and `rgb_matrix_config` has one shared dirty flag that a
