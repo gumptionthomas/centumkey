@@ -43,6 +43,18 @@ board says which mode it is in. Confirmed by playing it — the pale blue is
 obvious at a glance, without looking at the terminal. That is a full state's
 worth of information the ignored VALUE would otherwise have cost.
 
+**But it only works with ONE hue under it.** Battleship tried the same trick
+with four -- water, miss, hit, ship -- and at `s=110` they are not tellable
+apart: the misses scattered in a player's own ocean could not be found. Moving
+the miss hue right across the wheel, `h=128` to `h=210`, was "not much better",
+so this is saturation crushing hue in general and not one bad pairing. Raising
+the wash to `s=160` made the hues legible and the board then "looked like their
+ocean" -- the identity signal spent to buy the separation. Measured on the pad,
+three palettes, same layout.
+
+So saturation carries a second signal only where hue carries at most one. Life
+fits; a four-state board does not. The channel is not free.
+
 **`SET_COLOR` writes RAM; `RGB_SAVE` writes EEPROM.** Read from Keychron's
 `per_key_rgb.c`, then confirmed by power cycle: a colour set to `h=85` read
 back `h=0` afterwards.
