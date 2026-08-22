@@ -122,28 +122,37 @@ def next_target(shots, live_hits, rng=None):
     return rng.choice(candidates) if candidates else None
 
 
-# Their ocean, which the board shows almost all of the time.
-WATER = (170, 255, 255)      # blue
-MISS = (170, 110, 255)       # the same blue washed out -- the Life trick again
-HIT = (35, 255, 255)         # amber
-SUNK = (85, 255, 255)        # green
-
-# Your ocean, shown only while a shot of theirs is landing. It has the grid to
-# itself, so it can reuse hues without ambiguity: the two boards never coexist.
-MY_SHIP = (85, 255, 255)     # green
-MY_DAMAGE = (35, 255, 255)   # amber
-MY_WRECK = (210, 255, 255)   # magenta
+# WHICH BOARD you are looking at is carried by SATURATION -- the signal Life
+# measured as legible across a desk -- and WHAT A CELL HOLDS is carried by hue.
+# The vocabulary is the same on both: green is a ship cell you can see, amber is
+# a cell that has been hit, cyan is water somebody has already shot at.
+#
+# That split is what makes two boards fit on one grid. The alternative, packing
+# both oceans into every cell at once, is encodable and unreadable: cell (3,4)
+# would have to say what you fired at on their ocean AND what is sitting on
+# yours, and a board you decode is not a board you glance at.
+WATER, MISS, HIT, SHIP = "water", "miss", "hit", "ship"
+HUES = {WATER: 170, MISS: 128, HIT: 35, SHIP: 85}      # blue, cyan, amber, green
+THEIR_SATURATION = 255
+MY_SATURATION = 110
 
 # A fully unsaturated colour renders WHITE on this pad -- the quirk that cost an
-# afternoon when DARK = (0, 0, 0) lit up the whole board in Lights Out. Here it
-# is the brightest thing available, which is exactly what a splash wants.
+# afternoon when DARK = (0, 0, 0) lit up the whole board in Lights Out. It is the
+# brightest thing available, which is exactly what a splash wants, and it sits
+# outside the palette so it can never be read as a state.
 FLASH = (0, 0, 0)
 
 BLINK_S = 0.25               # slow enough to read as blinking, not flickering
 SPLASH_S = 1.2
+SETTLE_S = 0.4
 SWEEP_S = 0.05
 
 NAMES = [name for _, name in FLEET]
+
+
+def colour(state, mine=False):
+    """The HSV for a cell: hue says what it holds, saturation says whose it is."""
+    return (HUES[state], MY_SATURATION if mine else THEIR_SATURATION, 255)
 
 
 class Quit(Exception):
@@ -154,22 +163,23 @@ class Restart(Exception):
     """The player pressed r during placement. Caught by place_fleet()."""
 
 
-def next_press(fd, was_pressed, allow_restart=False):
-    """Wait for a newly pressed key. Returns (cell, the current pressed set).
+def next_event(fd, was_pressed, keys=()):
+    """Wait for a pad press or one of `keys`. Returns (cell, key, pressed).
 
-    Watches the host keyboard at the same time, because the pad has nowhere to
-    put a quit key: all 100 of its keys are the board.
+    Exactly one of cell and key is set. The host keyboard is watched alongside
+    the pad because the pad has nowhere to put a control: all 100 of its keys
+    are the board.
     """
     while True:
         key = poll_key()
         if key == "q":
             raise Quit
-        if key == "r" and allow_restart:
-            raise Restart
+        if key in keys:
+            return None, key, was_pressed
         pressed = read_matrix(fd)
         new = sorted(pressed - was_pressed)
         if new:
-            return new[0], pressed
+            return new[0], None, pressed
         was_pressed = pressed
         time.sleep(POLL_S)
 
@@ -180,36 +190,37 @@ def paint(fd, colour_of):
 
 
 def render_theirs(fd, shots, hits, sunk):
-    def colour_of(cell):
+    """Their ocean: what you have learned by shooting at it."""
+    def state_of(cell):
         if cell in sunk:
-            return SUNK
+            return SHIP              # a sunk ship is the only one you can see
         if cell in hits:
             return HIT
         return MISS if cell in shots else WATER
-    paint(fd, colour_of)
+    paint(fd, lambda cell: colour(state_of(cell)))
 
 
-def render_mine(fd, fleet, shots, hits, sunk, flash=None):
+def render_mine(fd, fleet, shots, hits, flash=None):
+    """Your ocean: your fleet, and what they have managed to do to it."""
     placed = {cell for ship in fleet for cell in ship}
 
     def colour_of(cell):
         if cell == flash:
             return FLASH
-        if cell in sunk:
-            return MY_WRECK
         if cell in hits:
-            return MY_DAMAGE
+            return colour(HIT, mine=True)
         if cell in placed:
-            return MY_SHIP
-        return MISS if cell in shots else WATER
+            return colour(SHIP, mine=True)
+        return colour(MISS if cell in shots else WATER, mine=True)
     paint(fd, colour_of)
 
 
-def blink(fd, render, cell, seconds=SPLASH_S):
-    """Hold a frame with one cell blinking, then leave it steady.
+def blink(render, cell, seconds=SPLASH_S):
+    """Hold a board with one cell blinking, then leave it steady for a beat.
 
-    Brightness is the channel the firmware takes away, so a splash cannot be
-    made to stand out by being brighter. Time is still ours.
+    Brightness is the one channel the firmware takes away, so a splash cannot be
+    made to stand out by being brighter. Time is still ours, and a blink on an
+    otherwise still board is unmissable.
     """
     end = time.monotonic() + seconds
     lit = True
@@ -218,15 +229,17 @@ def blink(fd, render, cell, seconds=SPLASH_S):
         lit = not lit
         time.sleep(BLINK_S)
     render(flash=None)
-    time.sleep(0.4)          # let the settled board be seen before it goes back
+    time.sleep(SETTLE_S)         # let the settled board be seen before it flips
 
 
-def sweep(fd, colour):
+def sweep(fd, filled):
     """Fill the board a row at a time -- the end of a game, either way."""
+    background = colour(WATER)
     for row in range(SIDE):
-        write_colours(fd, [colour if i // SIDE <= row else WATER for i in range(CELLS)])
+        write_colours(fd, [filled if i // SIDE <= row else background
+                           for i in range(CELLS)])
         time.sleep(SWEEP_S)
-    time.sleep(0.4)
+    time.sleep(SETTLE_S)
 
 
 def place_fleet(fd):
@@ -241,18 +254,25 @@ def place_fleet(fd):
 def place_fleet_once(fd):
     fleet, taken, was = [], set(), set()
 
+    # Placement draws YOUR ocean, so it is drawn washed out, like your ocean is
+    # for the rest of the game. The board saturating as the first shot is fired
+    # is then the same signal as every later flip, learned before it matters.
     def show(pending=None):
         placed = {cell for ship in fleet for cell in ship}
         paint(fd, lambda cell: FLASH if cell == pending
-              else MY_SHIP if cell in placed else WATER)
+              else colour(SHIP if cell in placed else WATER, mine=True))
 
     show()
     for length, name in FLEET:
         while True:
             print(f"  {name} ({length}): press its two ends")
-            bow, was = next_press(fd, was, allow_restart=True)
+            bow, key, was = next_event(fd, was, keys=("r",))
+            if key:
+                raise Restart
             show(pending=bow)
-            stern, was = next_press(fd, was, allow_restart=True)
+            stern, key, was = next_event(fd, was, keys=("r",))
+            if key:
+                raise Restart
             cells = ship_cells(bow, stern, length)
             if cells is None:
                 reason = f"not a straight run of {length}"
@@ -265,7 +285,8 @@ def place_fleet_once(fd):
                 break
             print(f"    {reason} -- try again")
             for _ in range(2):
-                paint(fd, lambda cell: FLASH if cell in (bow, stern) else WATER)
+                paint(fd, lambda cell: FLASH if cell in (bow, stern)
+                      else colour(WATER, mine=True))
                 time.sleep(BLINK_S)
                 show()
                 time.sleep(BLINK_S)
@@ -282,20 +303,42 @@ def play(fd, seed=None):
     with borrowed_pad(fd):
         try:
             print("Battleship -- place five ships, then trade shots with the computer.")
-            print("  press a ship's two ends to place it      r  place them again")
-            print("  press a cell to fire                     q  quit")
+            print("  press a ship's two ends to place it     r  place them again")
+            print("  press a cell to fire                    space  flip boards")
+            print("  washed out is YOUR ocean, vivid is THEIRS      q  quit")
             mine = place_fleet(fd)
             theirs = random_fleet(rng)
 
             my_shots, my_hits, my_sunk = set(), set(), set()
+            # their_sunk is not drawn -- a sunk ship of yours is simply all
+            # amber -- but the computer is told when a ship goes down, and stops
+            # probing around the wreck, exactly as an opponent would.
             their_shots, their_hits, their_sunk = set(), set(), set()
-            was = set()
+            was, showing_mine = set(), False
+
+            def draw(mine_board=None, flash=None):
+                """Whichever board is up -- or a named one, for their turn."""
+                if mine_board if mine_board is not None else showing_mine:
+                    render_mine(fd, mine, their_shots, their_hits, flash)
+                else:
+                    render_theirs(fd, my_shots, my_hits, my_sunk)
 
             print("\nfleet placed. The board is THEIR ocean now -- fire away.")
-            render_theirs(fd, my_shots, my_hits, my_sunk)
+            draw()
 
             while True:
-                cell, was = next_press(fd, was)
+                cell, key, was = next_event(fd, was, keys=(" ",))
+                if key == " ":
+                    showing_mine = not showing_mine
+                    print("  showing your ocean" if showing_mine
+                          else "  showing their ocean")
+                    draw()
+                    continue
+                if showing_mine:
+                    # The two grids share one keypad. Firing from here would
+                    # mean shooting at coordinates you cannot see.
+                    print("  that is your own ocean -- space to go back and fire")
+                    continue
                 if cell in my_shots:
                     continue          # already fired there; a fat finger is not a turn
                 my_shots.add(cell)
@@ -309,14 +352,14 @@ def play(fd, seed=None):
                         print(f"  HIT -- their {NAMES[theirs.index(ship)]} is sunk")
                     else:
                         print("  hit")
-                render_theirs(fd, my_shots, my_hits, my_sunk)
+                draw()
                 if all_sunk(theirs, my_hits):
                     print(f"\nyou win -- their fleet gone in {len(my_shots)} shots")
-                    sweep(fd, SUNK)
+                    sweep(fd, colour(SHIP))
                     break
 
-                # Their turn. The board becomes yours for a moment, and the
-                # shot blinks on it, then it goes back to being their ocean.
+                # Their turn. The board flips to your ocean, the shot blinks on
+                # it, and then it goes back to whichever board you were on.
                 target = next_target(their_shots, their_hits - their_sunk, rng)
                 their_shots.add(target)
                 struck = ship_at(mine, target)
@@ -325,19 +368,17 @@ def play(fd, seed=None):
                 else:
                     their_hits.add(target)
                     name = NAMES[mine.index(struck)]
-                    print(f"  they sank your {name}" if is_sunk(struck, their_hits)
-                          else f"  they hit your {name}")
                     if is_sunk(struck, their_hits):
                         their_sunk.update(struck)
-                blink(fd,
-                      lambda flash: render_mine(fd, mine, their_shots, their_hits,
-                                                their_sunk, flash),
-                      target)
+                        print(f"  they sank your {name}")
+                    else:
+                        print(f"  they hit your {name}")
+                blink(lambda flash: draw(mine_board=True, flash=flash), target)
                 if all_sunk(mine, their_hits):
-                    print(f"\nyour fleet is gone, after {len(their_shots)} of their shots")
-                    sweep(fd, MY_WRECK)
+                    print(f"\nyour fleet is gone, after {len(their_shots)} shots")
+                    sweep(fd, colour(HIT, mine=True))
                     break
-                render_theirs(fd, my_shots, my_hits, my_sunk)
+                draw()
 
         except (Quit, KeyboardInterrupt):
             print("\nquitting")
